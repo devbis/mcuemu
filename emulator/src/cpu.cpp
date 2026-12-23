@@ -16,6 +16,8 @@ namespace {
 constexpr std::uint32_t irq_mode = 0x12;
 constexpr std::uint32_t svc_mode = 0x13;
 constexpr std::uint32_t mode_mask = 0x1f;
+// CPSR I bit: the core takes no IRQ while it is set.
+constexpr std::uint32_t irq_disable = 0x80;
 constexpr std::uint64_t emulation_end = std::uint64_t{1} << 32;
 constexpr std::uint32_t estimated_cycles_per_instruction = 3;
 // Extra cycles for an access to the register window with flash_timing (inferred
@@ -663,7 +665,9 @@ bool Cpu::enter_pending_irq() {
         return false;
 
     const std::uint32_t old_cpsr = cpsr();
-    if ((old_cpsr & mode_mask) == irq_mode)
+    // The SDK division routine sets the I bit around its use of the shared
+    // hardware divider; an IRQ handler that divides would overwrite its operands.
+    if ((old_cpsr & mode_mask) == irq_mode || (old_cpsr & irq_disable) != 0)
         return false;
 
     const std::uint32_t return_pc = pc();
@@ -717,10 +721,11 @@ bool Cpu::batch_must_end() {
         return true;
     if (!device_.interrupt_pending())
         return false;
-    // enter_pending_irq() ignores an IRQ raised while one is being served.
+    // enter_pending_irq() ignores an IRQ raised while one is being served or
+    // while the I bit is set.
     std::uint32_t status = 0;
     uc_reg_read(reinterpret_cast<uc_engine *>(uc_), UC_TC32_REG_CPSR, &status);
-    return (status & mode_mask) != irq_mode;
+    return (status & mode_mask) != irq_mode && (status & irq_disable) == 0;
 }
 
 bool Cpu::run_batch(std::size_t limit, std::string *fault,

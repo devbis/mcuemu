@@ -30,6 +30,7 @@ void test_tlsr_aes128_encrypt_decrypt();
 void test_tlsr_divider_registers();
 void test_tlsr_uart_fifo_and_virtual_timing();
 void test_tlsr_uart_irq_enters_and_returns_from_irq_mode();
+void test_tlsr_irq_waits_for_cpsr_i_bit();
 void test_tlsr_batched_run_matches_single_steps();
 void test_tlsr_flash_timing_charges_cache_misses();
 void test_virtual_air();
@@ -84,6 +85,7 @@ int main() {
     RUN(test_tlsr_divider_registers);
     RUN(test_tlsr_uart_fifo_and_virtual_timing);
     RUN(test_tlsr_uart_irq_enters_and_returns_from_irq_mode);
+    RUN(test_tlsr_irq_waits_for_cpsr_i_bit);
     RUN(test_tlsr_batched_run_matches_single_steps);
     RUN(test_tlsr_flash_timing_charges_cache_misses);
     RUN(test_virtual_air);

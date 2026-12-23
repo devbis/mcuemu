@@ -211,7 +211,7 @@ time is dropped).
 hook ticks the device (`device_.tick`, 3 cycles per instruction estimate) before
 each instruction and, for every instruction after the first of a batch, stops the
 batch **before** executing it when `batch_must_end()` says the wrapper has work:
-a pending IRQ (not already in IRQ mode), the core leaving the awake state, a
+a pending IRQ (not already in IRQ mode, CPSR I bit clear), the core leaving the awake state, a
 halt, the instruction limit, or `network_time_ns() >= deadline`. This keeps the
 order of "check IRQ, tick, execute" identical to single-stepping. Any change here
 must keep the firmware tests green and `test_tlsr_batched_run_matches_single_steps`

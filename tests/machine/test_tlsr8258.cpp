@@ -765,6 +765,46 @@ void test_tlsr_uart_irq_enters_and_returns_from_irq_mode() {
     CHECK(!device.interrupt_pending());
 }
 
+// The I bit of CPSR holds a pending IRQ back; it is taken as soon as the bit is
+// cleared. The SDK guards the hardware divider this way (div_mod.S).
+void test_tlsr_irq_waits_for_cpsr_i_bit() {
+    mcuemu::Tlsr8258 device;
+    device.load_firmware(words({
+        0x0000, 0x0000,
+        0x6bc2, // tmcsr r2: clear the I bit
+        0xcf00, // stop after the interrupt returns
+        0x0000, 0x0000, 0x0000, 0x0000,
+        0x8006, // vector at 0x10 -> handler at 0x20
+        0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
+        0x6500, // handler: push IRQ LR
+        0x1c08, // ldrb r0, [r1, r0] to drain the RX FIFO and ack its level IRQ
+        0x6900, // treti {pc}
+    }));
+    device.write8(mcuemu::Tlsr8258::UartControl0, 0x4f);
+    device.write8(mcuemu::Tlsr8258::UartControl3, 0x01);
+    device.write8(mcuemu::Tlsr8258::IrqMask, 0x40);
+    device.write8(mcuemu::Tlsr8258::IrqGlobalEnable, 1);
+    CHECK(device.inject_uart_rx(0xa6));
+
+    mcuemu::Cpu cpu(device);
+    cpu.set_reg(1, mcuemu::Tlsr8258::UartData);
+    cpu.set_reg(2, 0x13);
+    cpu.set_cpsr(0x12);
+    cpu.set_reg(13, mcuemu::Tlsr8258::RetainedSramBase + 0x200);
+    cpu.set_cpsr(0x93);
+
+    CHECK(cpu.run(2).instructions == 2);
+    CHECK(cpu.pc() == 4);
+    CHECK(cpu.reg(0) == 0);
+    CHECK(device.interrupt_pending());
+
+    const auto result = cpu.run(16);
+    CHECK(result.reason == mcuemu::StopReason::Halted);
+    CHECK(cpu.reg(0) == 0xa6);
+    CHECK((cpu.cpsr() & 0x9fu) == 0x13u);
+    CHECK(!device.interrupt_pending());
+}
+
 // Flash timing: a fetch from flash that misses the 128-line, 16-byte-line
 // instruction cache stalls for 120 cycles; SRAM code and warm lines do not.
 void test_tlsr_flash_timing_charges_cache_misses() {
