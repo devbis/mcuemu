@@ -542,7 +542,7 @@ McuConfig parse_mcu(const YAML::Node &node, const std::string &base_dir) {
     require_map(node, "mcu");
     check_keys(node, "mcu",
                {"id", "model", "variant", "firmware", "cpu2_firmware", "efuse", "rom", "boot_from_rom", "rf_calibration", "clock_hz", "supply_mv",
-                "start_at", "radio", "rtt", "flash_timing", "eui64",
+                "start_at", "radio", "rtt", "flash_timing", "xip_check", "eui64",
                 "tick_start_settle", "tick_start_jitter", "tick_start_seed", "debugger", "flash"});
     McuConfig mcu;
     mcu.line = node.Mark().line + 1;
@@ -668,6 +668,12 @@ McuConfig parse_mcu(const YAML::Node &node, const std::string &base_dir) {
         if (text != "true" && text != "false")
             fail(timing, "flash_timing must be true or false");
         mcu.flash_timing = text == "true";
+    }
+    if (const YAML::Node check = node["xip_check"]) {
+        const std::string text = check.Scalar();
+        if (text != "true" && text != "false")
+            fail(check, "xip_check must be true or false");
+        mcu.xip_check = text == "true";
     }
     if (const YAML::Node settle = node["tick_start_settle"])
         mcu.tick_start_settle_ns = config_duration(settle, "tick_start_settle");

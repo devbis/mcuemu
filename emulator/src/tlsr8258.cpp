@@ -481,6 +481,9 @@ void Tlsr8258::reset_volatile_state_after_deep_sleep() {
     mspi_active_ = false;
     mspi_command_seen_ = false;
     mspi_write_enable_ = false;
+    flash_pending_ns_ = 0;
+    flash_busy_until_ns_ = 0;
+    flash_powered_down_ = false; // the boot ROM releases it
     radio_tx_busy_ = false;
     wake_timer_armed_ = false;
     sleep_entry_pending_ = false;
@@ -792,6 +795,8 @@ std::uint64_t Tlsr8258::cycles_until_event() const noexcept {
         (registers_[0xb10] & (1u << 2)) != 0)
         limit(0);
 
+    if (flash_busy_model_ && time_ns_ < flash_busy_until_ns_)
+        limit(ns_to_cycles(flash_busy_until_ns_ - time_ns_));
     // Radio: the end of a transmission and the 10 us receive poll.
     if (radio_tx_busy_) {
         const std::uint64_t now_ns = network_time_ns();
@@ -1573,7 +1578,9 @@ std::uint8_t Tlsr8258::mspi_read_byte() {
         return 0xff;
     }
     case 0x05:
-        return mspi_write_enable_ ? 0x02 : 0x00; // WEL, WIP always clear.
+        // WIP (bit 0) is set only with the busy model; WEL is bit 1.
+        return static_cast<std::uint8_t>((mspi_write_enable_ ? 0x02 : 0x00) |
+                                         (time_ns_ < flash_busy_until_ns_ ? 0x01 : 0x00));
     case 0x03:
     case 0x0b: {
         const std::uint32_t pos = mspi_read_pos_++;
@@ -1600,12 +1607,31 @@ void Tlsr8258::mspi_deselect() {
         break;
     }
     mspi_active_ = false;
+    // Deep power-down (0xb9) begins at chip-select release; 0xab ends it.
+    if (mspi_command_seen_ && mspi_command_ == 0xb9)
+        flash_powered_down_ = true;
+    else if (mspi_command_seen_ && mspi_command_ == 0xab)
+        flash_powered_down_ = false;
+    if (flash_busy_model_ && flash_pending_ns_ != 0)
+        flash_busy_until_ns_ = time_ns_ + flash_pending_ns_;
+    flash_pending_ns_ = 0;
+}
+
+const char *Tlsr8258::flash_busy() const noexcept {
+    if (mspi_active_)
+        return "an MSPI transaction holds the flash";
+    if (time_ns_ < flash_busy_until_ns_)
+        return "a flash program or erase is in progress";
+    if (flash_powered_down_)
+        return "the flash is in deep power-down";
+    return nullptr;
 }
 
 void Tlsr8258::flash_program(std::uint32_t address, std::uint8_t value) {
     if (address >= flash_.size())
         return;
     flash_[address] &= value; // Programming can only clear bits.
+    flash_pending_ns_ = FlashProgramNs;
     if (flash_dirty_end_ <= flash_dirty_begin_) {
         flash_dirty_begin_ = address;
         flash_dirty_end_ = address + 1;
@@ -1621,6 +1647,9 @@ void Tlsr8258::flash_erase(std::uint32_t address, std::uint32_t size) {
     const std::uint32_t end = static_cast<std::uint32_t>(
         std::min<std::size_t>(flash_.size(), std::size_t{address} + size));
     std::fill(flash_.begin() + address, flash_.begin() + end, 0xff);
+    flash_pending_ns_ = size <= 0x1000      ? FlashSectorEraseNs
+                        : size <= 0x10000 ? FlashBlockEraseNs
+                                          : FlashChipEraseNs;
     if (flash_dirty_end_ <= flash_dirty_begin_) {
         flash_dirty_begin_ = address;
         flash_dirty_end_ = end;

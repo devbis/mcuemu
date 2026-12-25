@@ -106,6 +106,29 @@ void test_tlsr826x_timer_and_system_timer_irq() {
     CHECK(chip.read32(reg(0x740)) != frozen);
 }
 
+// The flash busy state behind the XIP check (the CPU side is shared with the 8258).
+void test_tlsr826x_flash_busy() {
+    Tlsr826x chip;
+    chip.set_flash_busy_model(true);
+    auto command = [&](std::initializer_list<std::uint8_t> bytes) {
+        chip.write8(reg(0x0d), 0x00);
+        for (std::uint8_t byte : bytes)
+            chip.write8(reg(0x0c), byte);
+        CHECK(chip.flash_busy() != nullptr); // chip select is low
+        chip.write8(reg(0x0d), 0x01);
+    };
+    command({0x06});
+    CHECK(chip.flash_busy() == nullptr);
+    command({0x20, 0x00, 0x10, 0x00});
+    CHECK(chip.flash_busy() != nullptr); // the erase goes on
+    chip.tick(32000 * 41); // 41 ms at 32 MHz
+    CHECK(chip.flash_busy() == nullptr);
+    command({0xb9});
+    CHECK(chip.flash_busy() != nullptr);
+    command({0xab});
+    CHECK(chip.flash_busy() == nullptr);
+}
+
 void test_tlsr826x_random_register() {
     Tlsr826x first, same, other;
     other.set_random_seed(2);

@@ -279,6 +279,15 @@ public:
     std::uint32_t ram_code_bytes() const noexcept override {
         return static_cast<std::uint32_t>(registers_[0x60c]) << 8;
     }
+    // With the XIP check, program and erase take time (the status register shows
+    // WIP) instead of completing at once. INFERRED typical serial NOR times, not
+    // measured on the board's flash.
+    static constexpr std::uint64_t FlashProgramNs = 700'000;       // one page
+    static constexpr std::uint64_t FlashSectorEraseNs = 40'000'000;  // 4 KiB
+    static constexpr std::uint64_t FlashBlockEraseNs = 200'000'000;  // 32 and 64 KiB
+    static constexpr std::uint64_t FlashChipEraseNs = 2'000'000'000;
+    void set_flash_busy_model(bool enabled) noexcept { flash_busy_model_ = enabled; }
+    const char *flash_busy() const noexcept override;
     // Flash bytes changed through the MSPI program/erase commands since the
     // last call; the CPU wrapper mirrors them into the engine's flash mapping.
     bool take_flash_dirty(std::uint32_t &begin, std::uint32_t &end) noexcept override;
@@ -329,6 +338,10 @@ private:
     std::uint32_t mspi_address_{0};
     std::uint32_t mspi_read_pos_{0};
     bool mspi_write_enable_{false};
+    bool flash_busy_model_{false};
+    std::uint64_t flash_pending_ns_{0}; // of the command being sent; starts at CS high
+    std::uint64_t flash_busy_until_ns_{0};
+    bool flash_powered_down_{false}; // from 0xb9 to 0xab
     std::uint32_t flash_dirty_begin_{0};
     std::uint32_t flash_dirty_end_{0};
     void mspi_command_byte(std::uint8_t value);

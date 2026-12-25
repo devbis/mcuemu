@@ -61,6 +61,10 @@ public:
     std::uint32_t ram_code_bytes() const noexcept override {
         return static_cast<std::uint32_t>(registers_[0x60c]) << 8;
     }
+    // The XIP check, as on the 8258: program and erase take time (the same
+    // typical serial NOR times, see Tlsr8258) and the status register shows WIP.
+    void set_flash_busy_model(bool enabled) noexcept { flash_busy_model_ = enabled; }
+    const char *flash_busy() const noexcept override;
     bool take_flash_dirty(std::uint32_t &begin, std::uint32_t &end) noexcept override;
     std::uint64_t time_ns() const noexcept { return time_ns_; }
     std::uint32_t clock_hz() const noexcept override { return clock_hz_; }
@@ -129,6 +133,10 @@ private:
     std::uint32_t mspi_address_{0};
     std::uint32_t mspi_read_pos_{0};
     bool mspi_write_enable_{false};
+    bool flash_busy_model_{false};
+    std::uint64_t flash_pending_ns_{0}; // of the command being sent; starts at CS high
+    std::uint64_t flash_busy_until_ns_{0};
+    bool flash_powered_down_{false}; // from 0xb9 to 0xab
     std::uint32_t flash_dirty_begin_{0};
     std::uint32_t flash_dirty_end_{0};
     void mspi_command_byte(std::uint8_t value);

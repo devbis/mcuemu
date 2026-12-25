@@ -113,3 +113,8 @@ Requests but does not get the coordinator's data frames: the driver advertises o
 its frame (Transport Key) without being heard and repeats it four times. The behaviour
 varies with CPU timing (one poll in a 40 s run was answered). This is the image's driver
 logic against the model's timing; it has not been compared with silicon.
+
+## XIP check
+
+`xip_check: true` or `mcuemu sim --xip-check` works as on the TLSR8258
+(docs/tlsr8258.md, "XIP check"), with the same operation times.

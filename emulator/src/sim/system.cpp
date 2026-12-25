@@ -70,6 +70,10 @@ const McuRegistry &McuRegistry::builtin() {
             if (config.supply_mv)
                 mcu->device().set_supply_mv(*config.supply_mv);
             mcu->cpu().set_flash_timing(config.flash_timing.value_or(true));
+            if (config.xip_check.value_or(false)) {
+                mcu->device().set_flash_busy_model(true);
+                mcu->cpu().set_xip_check(true);
+            }
             if (config.tick_start_settle_ns)
                 mcu->device().set_system_timer_start_window(
                     *config.tick_start_settle_ns, config.tick_start_jitter_ns.value_or(0),
@@ -87,6 +91,10 @@ const McuRegistry &McuRegistry::builtin() {
                 // INFERRED: the 826x has the same instruction cache in front of the flash
                 // (cstartup/link script reserve its tag RAM), so the 8258 costs are used.
                 mcu->cpu().set_flash_timing(config.flash_timing.value_or(true));
+                if (config.xip_check.value_or(false)) {
+                    mcu->device().set_flash_busy_model(true);
+                    mcu->cpu().set_xip_check(true);
+                }
                 return mcu;
             });
         }
@@ -506,6 +514,9 @@ std::unique_ptr<System> build_system(const SystemConfig &config,
                 (mcu_config.tick_start_settle_ns || mcu_config.tick_start_jitter_ns ||
                  mcu_config.tick_start_seed))
                 fail_at(mcu_config.line, "tick_start_* is only modelled for tlsr8258");
+            if (mcu_config.model != "tlsr8258" && mcu_config.model != "tlsr8269" &&
+                mcu_config.model != "tlsr8267" && mcu_config.xip_check)
+                fail_at(mcu_config.line, "xip_check is only modelled for the Telink TC32 chips");
             const std::string name = device.id + "." + mcu_config.id;
             if (mcu_config.debugger && mcu_config.model != "cc2530f256")
                 fail_at(mcu_config.debugger->line,

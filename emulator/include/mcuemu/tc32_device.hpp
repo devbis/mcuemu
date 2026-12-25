@@ -36,6 +36,9 @@ public:
     // Bytes at the bottom of the code address space fetched from SRAM (the
     // RAM code the startup copies there).
     virtual std::uint32_t ram_code_bytes() const noexcept = 0;
+    // Why the code address space cannot read the flash now (a transaction of the
+    // program or an erase holds it); nullptr when it can. Used by the XIP check.
+    virtual const char *flash_busy() const noexcept { return nullptr; }
     virtual bool take_flash_dirty(std::uint32_t &begin, std::uint32_t &end) noexcept = 0;
     virtual Tlsr8258PowerState power_state() const noexcept = 0;
     // See Tlsr8258::cycles_until_event().

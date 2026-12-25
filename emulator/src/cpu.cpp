@@ -418,6 +418,42 @@ void Cpu::mmio_write(uc_struct *opaque, std::uint64_t offset, unsigned size,
     }
 }
 
+void Cpu::set_xip_check(bool enabled) {
+    xip_check_ = enabled;
+    if (!enabled || flash_read_hook_ != 0)
+        return;
+    auto *engine = reinterpret_cast<uc_engine *>(uc_);
+    check_error(uc_hook_add(engine, reinterpret_cast<uc_hook *>(&flash_read_hook_),
+                            UC_HOOK_MEM_READ,
+                            reinterpret_cast<void *>(Cpu::flash_read_hook),
+                            this, 0, device_.flash_size() - 1),
+                "install flash read hook");
+    check_error(uc_ctl_flush_tb(engine), "flush translated blocks");
+}
+
+// `address` is in the flash view at 0. Below the RAM code the CPU sees SRAM.
+bool Cpu::xip_violation(std::uint64_t address) const noexcept {
+    return address < device_.flash_size() && address >= device_.ram_code_bytes() &&
+           address >= boot_head_size_ && device_.flash_busy() != nullptr;
+}
+
+void Cpu::report_xip(const char *access, std::uint64_t address, std::uint32_t pc_value) {
+    std::ostringstream message;
+    message << "XIP violation: " << access << " 0x" << std::hex << address
+            << " at pc=0x" << pc_value << " lr=0x" << reg(14) << " while "
+            << device_.flash_busy()
+            << ((cpsr() & mode_mask) == irq_mode ? " (in the interrupt handler)" : "")
+            << std::dec << ", t=" << device_.network_time_ns() / 1000 << " us";
+    set_callback_fault(message.str());
+}
+
+void Cpu::flash_read_hook(uc_struct *, int, std::uint64_t address, int,
+                          std::int64_t, void *user_data) {
+    auto *self = static_cast<Cpu *>(user_data);
+    if (self->xip_check_ && self->xip_violation(address))
+        self->report_xip("data read of flash", address, self->current_pc_);
+}
+
 std::uint32_t Cpu::fetch_penalty(std::uint64_t address) const noexcept {
     // Flash is read through a direct-mapped instruction cache of 16-byte lines.
     // Geometry is inferred: the SDK linker script reserves 0x800 bytes of cache
@@ -518,6 +554,18 @@ void Cpu::code_hook(uc_struct *opaque, std::uint64_t address,
     }
     self->current_pc_ = static_cast<std::uint32_t>(address);
     ++self->executed_instructions_;
+    if (self->xip_check_) {
+        // The SRAM-window alias fetches the flash as well.
+        const std::uint32_t sram = self->device_.layout().sram_base;
+        const std::uint64_t in_flash =
+            address >= sram && address - sram < self->device_.flash_size() ? address - sram
+                                                                          : address;
+        if (self->xip_violation(in_flash)) {
+            self->report_xip("instruction fetch from flash", in_flash,
+                             static_cast<std::uint32_t>(address));
+            return;
+        }
+    }
 
     if (self->stack_trace_output_ &&
         self->executed_instructions_ >= self->trace_after_step_) {

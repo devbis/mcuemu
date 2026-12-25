@@ -132,6 +132,8 @@ struct McuConfig {
     std::optional<std::uint64_t> eui64; // efr32mg21: the EUI-64 of the device information page (default 0x0123456789ABCDEF)
     std::optional<std::uint32_t> supply_mv; // supply voltage (default 3300)
     std::optional<bool> flash_timing; // tlsr8258: flash and register-bus timing (default on)
+    // tlsr8258/8269/8267: fault on a flash access while the flash is busy (default off).
+    std::optional<bool> xip_check;
     // tlsr8258: the 16 MHz system timer ignores a START this soon after a STOP, plus or
     // minus a random jitter (default off); see Tlsr8258::set_system_timer_start_window().
     std::optional<std::uint64_t> tick_start_settle_ns;

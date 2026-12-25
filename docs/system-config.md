@@ -38,6 +38,7 @@ devices:
         tick_start_settle: 30us # tlsr8258 only: a system timer START this soon after a STOP is ignored (default off)
         tick_start_jitter: 15us # tlsr8258 only: random +- on that window, redrawn at every STOP (needs tick_start_settle)
         tick_start_seed: 3      # tlsr8258 only: seed of that draw (default 1; every device draws its own sequence)
+        xip_check: true         # tlsr8258/8269/8267: fault on a flash access while the flash is busy (default false; docs/tlsr8258.md)
         rtt: { address: 0x20000100 }   # optional: SEGGER RTT control block
         debugger:          # cc2530f256 only: halt at a PC and write XDATA, see below
           pc: 0x016a

@@ -846,6 +846,65 @@ void test_tlsr_flash_timing_charges_cache_misses() {
     CHECK(device.time_ns() == plain);
 }
 
+// The XIP check: with the flash busy, code and data must come from SRAM.
+void test_tlsr_xip_check() {
+    using mcuemu::Tlsr8258;
+    // Erase takes time in the busy model; the status register shows it.
+    {
+        Tlsr8258 device;
+        device.set_flash_busy_model(true);
+        auto command = [&](std::initializer_list<std::uint8_t> bytes) {
+            device.write8(Tlsr8258::MspiControl, 0);
+            for (std::uint8_t byte : bytes)
+                device.write8(Tlsr8258::MspiData, byte);
+        };
+        command({0x06});
+        device.write8(Tlsr8258::MspiControl, 1);
+        CHECK(device.flash_busy() == nullptr);
+        command({0x20, 0x00, 0x10, 0x00});
+        CHECK(device.flash_busy() != nullptr); // chip select is low
+        device.write8(Tlsr8258::MspiControl, 1);
+        CHECK(device.flash_busy() != nullptr); // the erase goes on
+        command({0x05, 0x00});
+        device.write8(Tlsr8258::MspiControl, 0x0a);
+        CHECK((device.read8(Tlsr8258::MspiData) & 1u) != 0);
+        device.write8(Tlsr8258::MspiControl, 1);
+        device.tick(48000 * 41); // 41 ms at 48 MHz
+        CHECK(device.flash_busy() == nullptr);
+        // Deep power-down lasts until the release command.
+        command({0xb9});
+        device.write8(Tlsr8258::MspiControl, 1);
+        CHECK(device.flash_busy() != nullptr);
+        command({0xab});
+        device.write8(Tlsr8258::MspiControl, 1);
+        CHECK(device.flash_busy() == nullptr);
+    }
+    const auto program = words({0x1c08, 0xcf00}); // ldrb r0, [r1, r0]; stop
+    auto run = [&](bool check, bool busy, unsigned ram_blocks, std::uint32_t data) {
+        Tlsr8258 device;
+        device.load_firmware(program);
+        device.write8(0x80060c, static_cast<std::uint8_t>(ram_blocks));
+        if (busy)
+            device.write8(Tlsr8258::MspiControl, 0);
+        mcuemu::Cpu cpu(device);
+        cpu.set_xip_check(check);
+        cpu.set_reg(1, data);
+        return cpu.run(16);
+    };
+    const std::uint32_t sram = Tlsr8258::RetainedSramBase + 0x100;
+    CHECK(run(true, false, 0, sram).reason == mcuemu::StopReason::Halted);
+    CHECK(run(false, true, 0, sram).reason == mcuemu::StopReason::Halted);
+    const auto fetch = run(true, true, 0, sram);
+    CHECK(fetch.reason == mcuemu::StopReason::Fault);
+    CHECK(fetch.message.find("instruction fetch") != std::string::npos);
+    // RAM code (the first 256 bytes) runs, but must not read the flash above it.
+    CHECK(run(true, true, 1, sram).reason == mcuemu::StopReason::Halted);
+    CHECK(run(true, true, 1, 0x80).reason == mcuemu::StopReason::Halted);
+    const auto data = run(true, true, 1, 0x1000);
+    CHECK(data.reason == mcuemu::StopReason::Fault);
+    CHECK(data.message.find("data read") != std::string::npos);
+}
+
 void test_tlsr_batched_run_matches_single_steps() {
     std::vector<std::uint16_t> program(300, 0x0000);
     program.push_back(0xcf00); // stop marker

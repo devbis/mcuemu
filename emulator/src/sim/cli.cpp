@@ -17,12 +17,14 @@ namespace sim {
 void print_sim_usage(std::ostream &out) {
     out << "       mcuemu sim SYSTEM.yaml [--for DURATION] [--quantum DURATION] [--speed X]\n"
            "       [--trace-nets] [--attach ENDPOINT=SINK]... [--list-endpoints]\n"
-           "       [--trace-uart PATTERN[=hex|text]]...\n"
+           "       [--trace-uart PATTERN[=hex|text]]... [--xip-check]\n"
            "       sinks: stdout, text, hex[:GAP], file:PATH, tcp:PORT, vcd:PATH, pcap:PATH[,ble]\n"
            "       --speed X paces virtual time at X times the wall clock (1 = real time) so\n"
            "       an outside program can talk to the system over a tcp: sink; Ctrl-C stops\n"
            "       --trace-uart prints the bytes of every UART endpoint whose name contains\n"
-           "       PATTERN ('*' for all) as hex lines, one per frame (default), or as text lines\n";
+           "       PATTERN ('*' for all) as hex lines, one per frame (default), or as text lines\n"
+           "       --xip-check faults a tlsr8258, tlsr8269 or tlsr8267 that reads code or data from flash while a\n"
+           "       transaction, program or erase keeps the flash busy\n";
 }
 
 void print_serve_usage(std::ostream &out) {
@@ -93,6 +95,7 @@ int sim_command(int argc, char **argv) {
     std::optional<std::uint64_t> duration, quantum;
     double speed = 0;
     bool trace_nets = false;
+    bool xip_check = false;
     bool list_endpoints = false;
     std::vector<std::string> uart_patterns;
     std::vector<std::pair<std::string, std::string>> attachments;
@@ -113,6 +116,8 @@ int sim_command(int argc, char **argv) {
                 throw std::invalid_argument("--speed must be a number >= 0 (1 = real time, 0 = as fast as possible)");
             }
         }
+        else if (arg == "--xip-check")
+            xip_check = true;
         else if (arg == "--trace-nets")
             trace_nets = true;
         else if (arg == "--list-endpoints")
@@ -140,6 +145,12 @@ int sim_command(int argc, char **argv) {
     SystemConfig config = load_system_config(path);
     if (quantum)
         config.quantum_ns = quantum;
+    if (xip_check)
+        for (auto &device : config.devices)
+            for (auto &mcu : device.mcus)
+                if (mcu.model == "tlsr8258" || mcu.model == "tlsr8269" ||
+                    mcu.model == "tlsr8267")
+                    mcu.xip_check = true;
     const auto system = build_system(config);
     World &world = system->world();
     for (const std::string &warning : system->warnings())

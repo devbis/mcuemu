@@ -85,6 +85,11 @@ public:
     // Cpu::fetch_penalty in cpu.cpp). Off by default: the stall is an inferred
     // model that was checked against Zephyr's radio driver on a TB03F only.
     void set_flash_timing(bool enabled) noexcept { flash_timing_ = enabled; }
+    // Faults on an instruction fetch or a data read of the flash (above the RAM
+    // code) while the device's flash is busy: on the chip that returns garbage
+    // and usually hangs. Strict: a line still in the instruction cache would
+    // survive on the chip, but not reliably.
+    void set_xip_check(bool enabled);
     void set_trace_limit(std::size_t limit) noexcept { trace_limit_ = limit; }
     // The PC trace only runs while the network time is in [from, to]
     void set_trace_window_ns(std::uint64_t from, std::uint64_t to) noexcept {
@@ -121,6 +126,10 @@ private:
 
     static void code_hook(uc_struct *uc, std::uint64_t address,
                           std::uint32_t size, void *user_data);
+    static void flash_read_hook(uc_struct *uc, int type, std::uint64_t address,
+                                int size, std::int64_t value, void *user_data);
+    bool xip_violation(std::uint64_t address) const noexcept;
+    void report_xip(const char *access, std::uint64_t address, std::uint32_t pc);
     static std::uint64_t mmio_read(uc_struct *uc, std::uint64_t offset,
                                    unsigned size, void *user_data);
     static void mmio_write(uc_struct *uc, std::uint64_t offset,
@@ -142,6 +151,8 @@ private:
     uc_struct *uc_{nullptr};
     std::array<MmioBinding, 2> mmio_bindings_{};
     std::size_t code_hook_{0};
+    std::size_t flash_read_hook_{0};
+    bool xip_check_{false};
     // Size of the head the boot ROM copies to SRAM, 0 when the flash has no
     // "KNLT" boot header. Addresses [0, size) are that SRAM, not the flash.
     std::uint32_t boot_head_size_{0};
