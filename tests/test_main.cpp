@@ -39,6 +39,7 @@ void test_c_api_register_access();
 void test_tlsr826x_memory_map();
 void test_tlsr826x_cpu_runs_and_sees_sram();
 void test_tlsr826x_timer_and_system_timer_irq();
+void test_tlsr826x_random_register();
 void test_tlsr826x_gpio_and_interrupt();
 void test_tlsr826x_mspi_flash();
 void test_tlsr826x_uart_dma();
@@ -93,6 +94,7 @@ int main() {
     RUN(test_tlsr826x_memory_map);
     RUN(test_tlsr826x_cpu_runs_and_sees_sram);
     RUN(test_tlsr826x_timer_and_system_timer_irq);
+    RUN(test_tlsr826x_random_register);
     RUN(test_tlsr826x_gpio_and_interrupt);
     RUN(test_tlsr826x_mspi_flash);
     RUN(test_tlsr826x_uart_dma);

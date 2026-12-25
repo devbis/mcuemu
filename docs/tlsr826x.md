@@ -39,8 +39,11 @@ the Zigbee TX buffer layout (`ZB_RADIO_DMA_HDR_BUILD` is identical in the SDK); 
 ## Modelled
 
 IRQ mask/enable/source, timers 0..2 (mode 0: the timer stops at the capture value,
-as the 8258 datasheet says; firmware restarts it by writing the tick), the 16 MHz
-system timer with its compare IRQ and START/STOP, the 32 kHz tick and the 32 kHz
+as the 8258 datasheet says; firmware restarts it by writing the tick), the
+system timer (at the core clock, unlike the 8258's fixed 16 MHz: the SDK sets
+`sysTimerPerUs` from the clock setting; not measured on a chip) with its compare
+IRQ and START/STOP, the hardware random register `0x448` (seeded from
+`world.seed` and the instance name), the 32 kHz tick and the 32 kHz
 calibration handshake of `PM_WakeupInit`, GPIO ports A..E with interrupts and pull
 resistors, the analog register interface (including the `rc_32k_cal` handshake),
 the DMA UART (TX from a `u32 length + payload` buffer, RX closed by an idle

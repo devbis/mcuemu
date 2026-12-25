@@ -84,7 +84,10 @@ void test_tlsr826x_timer_and_system_timer_irq() {
 
     chip.write32(reg(0x620), 0); // timer 0 off
     chip.write8(reg(0x648), 0x01);
-    // System timer: 16 MHz counter on a 32 MHz core, compare IRQ is IRQ 20.
+    // System timer: counts at the core clock, compare IRQ is IRQ 20.
+    const std::uint32_t started = chip.read32(reg(0x740));
+    chip.tick(32000); // 1 ms at 32 MHz
+    CHECK(chip.read32(reg(0x740)) - started == 32000);
     chip.write32(reg(0x744), 0x40 + (chip.read32(reg(0x740)) & ~7u));
     chip.write8(reg(0x74c), 0x02); // FLD_SYSTEM_TICK_IRQ_EN
     chip.write8(reg(0x642), 0x10); // mask bit 20
@@ -101,6 +104,22 @@ void test_tlsr826x_timer_and_system_timer_irq() {
     chip.write8(reg(0x74f), 0x01);
     chip.tick(100);
     CHECK(chip.read32(reg(0x740)) != frozen);
+}
+
+void test_tlsr826x_random_register() {
+    Tlsr826x first, same, other;
+    other.set_random_seed(2);
+    bool varies = false, differs = false;
+    std::uint16_t previous = 0;
+    for (unsigned i = 0; i != 8; ++i) {
+        const std::uint16_t value = first.read16(reg(0x448));
+        CHECK(same.read16(reg(0x448)) == value); // a seed gives one sequence
+        differs = differs || other.read16(reg(0x448)) != value;
+        varies = varies || (i != 0 && value != previous);
+        previous = value;
+    }
+    CHECK(varies);
+    CHECK(differs);
 }
 
 void test_tlsr826x_gpio_and_interrupt() {

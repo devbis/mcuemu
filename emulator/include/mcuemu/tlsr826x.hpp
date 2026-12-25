@@ -33,7 +33,6 @@ public:
     static constexpr std::uint32_t SramBase = 0x808000;
     static constexpr std::uint32_t FlashSize = 512u * 1024u;
     static constexpr std::uint32_t DefaultClockHz = 32000000;
-    static constexpr std::uint32_t SystemTimerClockHz = 16000000;
     static constexpr std::uint32_t DefaultRc32kFrequencyHz = 32000;
     static constexpr std::size_t PortCount = 5;
 
@@ -77,6 +76,11 @@ public:
     bool gpio_is_gpio(unsigned port, unsigned bit) const;
     GpioPull gpio_pull(unsigned port, unsigned bit) const;
     using GpioPadObserver = std::function<void(unsigned port)>;
+    // Seed of the hardware random register (0x448): the same seed gives the same
+    // run. The sim layer derives it from world.seed and the instance name.
+    void set_random_seed(std::uint64_t seed) noexcept {
+        random_state_ = seed == 0 ? DefaultRandomSeed : seed;
+    }
     void set_gpio_pad_observer(GpioPadObserver observer) {
         gpio_pad_observer_ = std::move(observer);
     }
@@ -98,7 +102,9 @@ private:
     std::uint64_t time_ns_{0};
     std::uint64_t time_fraction_{0};
     std::uint32_t system_timer_count_{0};
-    std::uint64_t system_timer_fraction_{0};
+    static constexpr std::uint64_t DefaultRandomSeed = 0x9e3779b97f4a7c15ull;
+    std::uint64_t random_state_{DefaultRandomSeed};
+    std::uint16_t random_value_{0};
     bool system_timer_started_{true};
     std::uint64_t k32_ticks_{0};
     std::uint64_t k32_fraction_{0};

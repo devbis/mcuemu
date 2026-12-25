@@ -151,11 +151,10 @@ std::uint32_t Tlsr826x::timer_capture(unsigned timer) const noexcept {
 void Tlsr826x::tick(std::uint32_t cycles) {
     constexpr std::uint64_t ns_per_s = 1000000000u;
     if (system_timer_started_) {
+        // The system tick runs at the core clock: the SDK takes the ticks per
+        // microsecond of clock_time() and its software timers from the clock setting.
         const std::uint32_t previous = system_timer_count_;
-        const std::uint64_t numerator =
-            static_cast<std::uint64_t>(cycles) * SystemTimerClockHz + system_timer_fraction_;
-        system_timer_count_ += static_cast<std::uint32_t>(numerator / clock_hz_);
-        system_timer_fraction_ = numerator % clock_hz_;
+        system_timer_count_ += cycles;
         update_system_timer_irq(previous);
     }
     // 32 kHz tick read through 0x754 (DISASM PM_Get32kTick). INFERRED: RC 32 kHz.
@@ -167,10 +166,11 @@ void Tlsr826x::tick(std::uint32_t cycles) {
         if (k32_calibration_pending_ && k32_ticks_ >= k32_calibration_target_) {
             // DISASM PM_WakeupInit: writes 0x750 = 1, starts the measurement with
             // 0x74f = 1 and polls 0x750 until it changes. The result is the
-            // number of 16 MHz ticks in 16 cycles of the 32 kHz clock.
+            // number of system ticks in 16 cycles of the 32 kHz clock (DISASM
+            // pm_sleep_wakeup divides a system-tick interval by it).
             k32_calibration_pending_ = false;
             const std::uint32_t result = static_cast<std::uint32_t>(
-                16ull * SystemTimerClockHz / DefaultRc32kFrequencyHz);
+                16ull * clock_hz_ / DefaultRc32kFrequencyHz);
             registers_[0x750] = static_cast<std::uint8_t>(result);
             registers_[0x751] = static_cast<std::uint8_t>(result >> 8);
         }
@@ -266,7 +266,7 @@ std::uint64_t Tlsr826x::cycles_until_event() const noexcept {
     if (system_timer_started_ && (registers_[0x74c] & 0x02u) != 0) {
         const std::uint32_t distance = reg32(0x744) - system_timer_count_;
         if (static_cast<std::int32_t>(distance) > 0)
-            limit((static_cast<std::uint64_t>(distance) - 1) * (clock_hz_ / SystemTimerClockHz));
+            limit(static_cast<std::uint64_t>(distance) - 1);
     }
     const std::uint32_t control = reg32(0x620);
     for (unsigned timer = 0; timer != 3; ++timer) {
@@ -324,7 +324,7 @@ bool Tlsr826x::advance_sleep_to_wakeup() {
     if (system_timer_started_) {
         const std::uint32_t previous = system_timer_count_;
         system_timer_count_ += static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(delta) * (16ull * SystemTimerClockHz / DefaultRc32kFrequencyHz) / 16u);
+            static_cast<std::uint64_t>(delta) * (16ull * clock_hz_ / DefaultRc32kFrequencyHz) / 16u);
         update_system_timer_irq(previous);
     }
     analog_registers_[0x44] |= 0x02; // timer wake status (DISASM pm_sleep_wakeup tests bit 1)
@@ -727,6 +727,18 @@ std::uint8_t Tlsr826x::read_register(std::uint32_t offset) {
             registers_[0x540] &= static_cast<std::uint8_t>(~0x04u);
         return value;
     }
+    // reg_rnd_number, 16 bits; the SDK's rand() mixes it with the system tick.
+    // INFERRED: a new value at every read of the low byte, no enable needed.
+    if (offset == 0x448) {
+        // xorshift64*: deterministic for a seed, no dependence on the host.
+        random_state_ ^= random_state_ >> 12;
+        random_state_ ^= random_state_ << 25;
+        random_state_ ^= random_state_ >> 27;
+        random_value_ = static_cast<std::uint16_t>((random_state_ * 0x2545f4914f6cdd1dull) >> 48);
+        return static_cast<std::uint8_t>(random_value_);
+    }
+    if (offset == 0x449)
+        return static_cast<std::uint8_t>(random_value_ >> 8);
     if (offset == 0x440) {
         // DISASM RF_GetRssi: dBm = 212 - table[reg 0x440 & 0x1f] when (0x446 & 0x3f) == 0 (AGC
         // settled). Index 8 selects table value 0x38, i.e. -100 dBm: a quiet channel, so

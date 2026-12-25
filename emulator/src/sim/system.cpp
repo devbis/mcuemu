@@ -25,7 +25,7 @@
 namespace sim {
 
 namespace {
-std::uint32_t phy6252_random_seed(std::uint64_t world_seed,
+std::uint32_t instance_random_seed(std::uint64_t world_seed,
                                  const std::string &instance_name) {
     std::uint64_t hash = 1469598103934665603ull ^ world_seed;
     for (unsigned char byte : instance_name)
@@ -518,7 +518,10 @@ std::unique_ptr<System> build_system(const SystemConfig &config,
                 mcu = (*factory)(mcu_config, name);
                 if (auto *phy6252 = dynamic_cast<Phy6252Mcu *>(mcu.get()))
                     phy6252->chip().set_random_seed(
-                        phy6252_random_seed(config.seed, name));
+                        instance_random_seed(config.seed, name));
+                if (auto *tlsr826x = dynamic_cast<Tlsr826xMcu *>(mcu.get()))
+                    tlsr826x->device().set_random_seed(
+                        instance_random_seed(config.seed, name));
                 mcu->load_images(mcu_config.images);
                 if (auto *stm32wb55 = dynamic_cast<Stm32wb55Mcu *>(mcu.get()))
                     stm32wb55->load_cpu2_images(mcu_config.cpu2_images);
